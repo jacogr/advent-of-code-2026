@@ -1,0 +1,81 @@
+(module day_11_part_2
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use c-header "<stdio.h>" (only printf))
+	(use wove-file "./logistics.wove" (only read_program enabled (type Instruction) (type Operation)))
+
+	(let format "%lld\n")
+	(let target 2026i64)
+
+	(fn below (params (program &[]Instruction) (totals &[]i64) (i u32) (cut i64)) (returns i64)
+		(@doc "Count inputs strictly below cut that reach the target through instructions i onward.")
+		(body
+			(if (:eq? i program.len)
+				(then (return (if (:lt? target cut)
+					(then 1i64)
+					(else 0i64)))))
+			(let step program[i])
+			(let upper
+				(match step/condition
+					(case Always false)
+					(case Less (let y) (:gte? cut y))
+					(case Greater (let y) (:gt? cut y))))
+			(let adjustment (if upper
+				(@doc "Above the split, replace the lower branch's hypothetical count with its actual count.")
+				(then (:sub totals[i] totals[i.inc]))
+				(else 0i64)))
+			(let count
+				(if (call enabled step/condition cut)
+					(then (call mapped_below &program &totals i.inc cut step/op))
+					(else (call below &program &totals i.inc cut))))
+			(return (:add-checked adjustment count))))
+
+	(fn mapped_below (params (program &[]Instruction) (totals &[]i64) (next u32) (cut i64) (op Operation)) (returns i64)
+		(@doc "Addition translates the cutoff. Reflection maps inputs below cut to outputs at least n - cut + 1.")
+		(body
+			(return
+				(match op
+					(case Add (let n) (call below &program &totals next (:add-checked cut n)))
+					(case SubtractFrom
+						(let n)
+						(:sub
+							totals[next]
+							(call below &program &totals next (:sub-checked.inc n cut))))))))
+
+	(fn count_ids (params (program &[]Instruction)) (returns i64)
+		(@doc "Build suffix totals backward. An unconditional bijection preserves the total number of solutions.")
+		(body
+			(let-mut totals ([]i64:alloc program.len.inc))
+			(:set totals program.len 1i64)
+			(let-mut i program.len)
+			(while i.gtz?
+				(body
+					(set i (:sub i 1u32))
+					(let step program[i])
+					(let total totals[i.inc])
+					(:set totals i total)
+					(let-mut cut 0i64)
+					(match step/condition
+						(case Always (continue))
+						(case Less (let y) (set cut y))
+						(case Greater (let y) (set cut y.inc)))
+					(let unchanged (call below &program &totals i.inc cut))
+					(let applied (call mapped_below &program &totals i.inc cut step/op))
+					(let delta
+						(if (call enabled step/condition cut)
+							(then (:sub unchanged applied))
+							(else (:sub applied unchanged))))
+					(:set totals i (:add-checked total delta))))
+			(return totals[0u32])))
+
+	(fn main (params (argv &[]&[]u8)) (returns i32)
+		(body
+			(let program (call read_program))
+			(if program.len.eqz?
+				(then (return 1i32)))
+			(let count (call count_ids &program))
+			(let written (call printf &format count))
+			(return (if written.ltz?
+				(then 1i32)
+				(else 0i32))))))
