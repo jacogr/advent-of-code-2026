@@ -1,0 +1,57 @@
+(module day_04_part_1
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use c-header "<stdio.h>" (only getchar printf))
+
+	(let format "%u\n")
+	(let unknown (u8 '?'))
+
+	(fn fits (params (barcode &[]u8) (period u32)) (returns bool)
+		(@doc "One printer instruction must satisfy every known color in its column.")
+		(body
+			(for (let slot) (range 0u32 period)
+				(body
+					(let-mut color unknown)
+					(let-mut i slot)
+					(while (:lt? i barcode.len)
+						(body
+							(let mark barcode[i])
+							(if (:ne? mark unknown)
+								(then
+									(if (:and? (:ne? color unknown) (:ne? color mark))
+										(then (return false)))
+									(set color mark)))
+							(set i (:add i period))))))
+			(return true)))
+
+	(fn minimum (params (barcode &[]u8)) (returns u32)
+		(@doc "The last repetition may be partial, so try every length up to the barcode itself.")
+		(body
+			(for (let period) (range 1u32 barcode.len)
+				(body
+					(if (call fits &barcode period)
+						(then (return period)))))
+			(return barcode.len)))
+
+	(fn main (params (argv &[]&[]u8)) (returns i32)
+		(@doc "Sum the independent printing costs, reusing the line buffer.")
+		(body
+			(let-mut barcode ([]u8:alloc 0u32))
+			(let-mut total 0u32)
+			(while true
+				(body
+					(let ch (call getchar))
+					(if (:eq? ch (i32 '\r'))
+						(then (continue)))
+					(if (:or? ch.ltz? (:eq? ch (i32 '\n')))
+						(then
+							(set total (:add-checked total (call minimum &barcode)))
+							(if ch.ltz?
+								(then (break)))
+							(:truncate barcode 0u32))
+						(else (:push barcode ch.to-u8)))))
+			(let written (call printf &format total))
+			(return (if written.ltz?
+				(then 1i32)
+				(else 0i32))))))
