@@ -1,0 +1,99 @@
+(module sequence
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use c-header "<stdio.h>" (only getchar putchar))
+
+	(let seed_label "Seed: ")
+	(let start_label "Password start: ")
+	(let length_label "Password length: ")
+
+	(fn expect (params (label &[]u8)) (returns bool)
+		(body
+			(for (let ch) &label
+				(body
+					(if (:ne? (call getchar) ch.to-i32)
+						(then (return false)))))
+			(return true)))
+
+	(fn number (params) (returns u32)
+		(@doc "Read a positive decimal parameter. Zero indicates an invalid line.")
+		(body
+			(let-mut n 0u32)
+			(while true
+				(body
+					(let ch (call getchar))
+					(if (:or? ch.ltz? (:eq? ch (i32 '\n')))
+						(then (return n)))
+					(if (:eq? ch (i32 '\r'))
+						(then (continue)))
+					(if (:or? (:lt? ch (i32 '0')) (:gt? ch (i32 '9')))
+						(then (return 0u32)))
+					(set n (:add-checked (:mul-checked n 10u32) (:sub.to-u32 ch (i32 '0'))))))))
+
+	(fn appended (params (step u64)) (returns u64)
+		(@doc "Steps 1 through n append the nth triangular number of letters.")
+		(body
+			(return (:div (:mul-checked step step.inc) 2u64))))
+
+	(fn source_index (params (position u64) (size u64)) (returns u32)
+		(@doc "Follow one-based positions back through reversed copies until reaching the seed.")
+		(body
+			(let-mut pos position)
+			(while (:gt? pos size)
+				(body
+					(let offset (:sub pos size))
+					(let-mut low 1u64)
+					(let-mut high 1u64)
+					(while (:lt? (call appended high) offset)
+						(body
+							(set high (:mul high 2u64))))
+
+					(while (:lt? low high)
+						(@doc "Find the first step whose last letter reaches this position.")
+						(body
+							(let mid (:div (:add low high) 2u64))
+							(if (:lt? (call appended mid) offset)
+								(then (set low mid.inc))
+								(else (set high mid)))))
+
+					(let from_end (:sub (call appended low) offset))
+					(set pos (:add low from_end))))
+			(return (:sub.to-u32 pos 1u64))))
+
+	(fn solve (params (shift u64)) (returns i32)
+		(body
+			(if (:not? (call expect &seed_label))
+				(then (return 1i32)))
+			(let-mut letters ([]u8:alloc 0u32))
+			(while true
+				(body
+					(let ch (call getchar))
+					(if ch.ltz?
+						(then (return 1i32)))
+					(if (:eq? ch (i32 '\n'))
+						(then (break)))
+					(if (:ne? ch (i32 '\r'))
+						(then (:push letters ch.to-u8)))))
+			(if (:not? (call expect &start_label))
+				(then (return 1i32)))
+			(let start (call number))
+			(if (:not? (call expect &length_label))
+				(then (return 1i32)))
+			(let length (call number))
+			(if (:or? start.eqz? length.eqz?)
+				(then (return 1i32)))
+			(if letters.len.eqz?
+				(then (return 1i32)))
+			(let first (:add-checked shift start.to-u64))
+			(let end (:add-checked first length.to-u64))
+			(if (:and? (:eq? letters.len 1u32) (:gt? end 3u64))
+				(then (return 1i32)))
+			(for (let pos) (range first end)
+				(body
+					(let i (call source_index pos letters.len.to-u64))
+					(if (:ltz? (call putchar letters[i].to-i32))
+						(then (return 1i32)))))
+			(return (if (:ltz? (call putchar (i32 '\n')))
+				(then 1i32)
+				(else 0i32))))))
