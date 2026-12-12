@@ -1,0 +1,106 @@
+(module locations
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use c-header "<stdio.h>" (only getchar))
+
+	(struct Point
+		(fields
+			(x i32)
+			(y i32)))
+
+	(struct Offset
+		(fields
+			(base u64)
+			(delta Point)))
+
+	(struct Pair
+		(fields
+			(left u64)
+			(right u64)))
+
+	(enum Rule
+		(variants
+			(At Point)
+			(From Offset)
+			(Between Pair)))
+
+	(struct Instruction
+		(fields
+			(name u64)
+			(rule Rule)))
+
+	(fn name_id (params (line &[]u8) (start u32)) (returns u64)
+		(@doc "Encode the uppercase names as base-27 numbers with digits 1 through 26.")
+		(body
+			(let-mut id 0u64)
+			(for (let i) (range start line.len)
+				(body
+					(let ch line[i])
+					(if (:eq? ch (u8 ' '))
+						(then (break)))
+					(set id (:add-checked (:mul-checked id 27u64) (:sub ch.to-u64 64u64)))))
+			(return id)))
+
+	(fn number (params (line &[]u8) (start u32)) (returns i32)
+		(body
+			(let-mut n 0i32)
+			(for (let i) (range start line.len)
+				(body
+					(let ch line[i])
+					(if (:or? (:eq? ch (u8 '+')) (:eq? ch (u8 '-')))
+						(then (continue)))
+					(if (:or? (:eq? ch (u8 ',')) (:eq? ch (u8 ' ')))
+						(then (break)))
+					(set n (:add (:mul n 10i32) (:sub ch.to-i32 48i32)))))
+			(return (if (:eq? line[start] (u8 '-'))
+				(then (:sub 0i32 n))
+				(else n)))))
+
+	(fn parse (params (line &[]u8)) (returns Instruction)
+		(@doc "Record the start of each word and the second coordinate, if present.")
+		(body
+			(let-mut words ([]u32:alloc 1u32))
+			(let-mut second 0u32)
+			(for (let i ch) &line
+				(body
+					(if (:eq? ch (u8 ' '))
+						(then (:push words i.inc)))
+					(if (:eq? ch (u8 ','))
+						(then (set second i.inc)))))
+			(let name (call name_id &line 0u32))
+			(if (:eq? line[words[2u32]] (u8 'b'))
+				(then
+					(let pair
+						(Pair:new
+							(left (call name_id &line words[3u32]))
+							(right (call name_id &line words[5u32]))))
+					(return (Instruction:new (name name) (rule (Rule:Between pair))))))
+			(let absolute (:eq? line[words[2u32]] (u8 'a')))
+			(let first (if absolute
+				(then words[3u32])
+				(else words[2u32])))
+			(let point (Point:new (x (call number &line first)) (y (call number &line second))))
+			(if absolute
+				(then (return (Instruction:new (name name) (rule (Rule:At point))))))
+			(let offset (Offset:new (base (call name_id &line words[4u32])) (delta point)))
+			(return (Instruction:new (name name) (rule (Rule:From offset))))))
+
+	(fn read_instructions (params) (returns []Instruction)
+		(body
+			(let-mut line ([]u8:alloc 0u32))
+			(let-mut instructions ([]Instruction:alloc 0u32))
+			(while true
+				(body
+					(let ch (call getchar))
+					(if (:eq? ch (i32 '\r'))
+						(then (continue)))
+					(if (:or? ch.ltz? (:eq? ch (i32 '\n')))
+						(then
+							(if line.len.gtz?
+								(then (:push instructions (call parse &line))))
+							(if ch.ltz?
+								(then (break)))
+							(:truncate line 0u32))
+						(else (:push line ch.to-u8)))))
+			(return (move instructions)))))

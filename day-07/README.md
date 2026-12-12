@@ -10,6 +10,16 @@ mkdir -p build
 build/day-07-part-1 < day-07/day-07.txt
 ```
 
-Each pass records absolute positions, applies signed offsets to known locations and averages pairs of known endpoints. When several instructions describe the same location, the first one with enough information establishes its coordinates. The solver stops when it finds `SHOVEL` or exits with status 1 if a pass adds no locations.
-
 Run `build/day-07-part-1 < day-07/example.txt` to check the example. The expected coordinates are `10185,13797`. The unresolved reference to `H` is unrelated to the shovel.
+
+## Part 2 · Locate X
+
+```sh
+mkdir -p build
+../wove/build/wovec build day-07/day-07-part-2.wove -o build/day-07-part-2
+build/day-07-part-2 < day-07/day-07.txt
+```
+
+Both parts use the same [equation solver](solve.wove). An offset gives `A - B = delta` and a midpoint gives `2M - A - B = 0`. Keep the target in the last variable column and eliminate the other names using integer arithmetic on both coordinates together. A row containing only the target gives its position, even if other locations remain unknown.
+
+Run `build/day-07-part-2 < day-07/example-part-2.txt` for a small custom check. Both `X` and `M` are halfway between `A` and `B`, so both must be at `14,17` even though neither endpoint is known.

@@ -1,0 +1,117 @@
+(module equations
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use c-header "<stdio.h>" (only printf))
+	(use wove-file "./locations.wove" (only read_instructions name_id (type Instruction)))
+
+	(let format "%d,%d\n")
+
+	(fn column (params (names (mut []u64)) (name u64)) (returns u32)
+		(@doc "Reserve the final column for the target. All encoded names are positive.")
+		(body
+			(let last (:sub names.len 1u32))
+			(if (:eq? names[last] name)
+				(then (return last)))
+			(for (let i) (range 0u32 last)
+				(body
+					(if names[i].eqz?
+						(then (:set names i name)))
+					(if (:eq? names[i] name)
+						(then (return i)))))
+			(return last)))
+
+	(fn subtract_name (params (row (mut []i64)) (index u32)) (returns void)
+		(body
+			(let value (:sub row[index] 1i64))
+			(:set row index value)))
+
+	(fn equation (params (names (mut []u64)) (item Instruction)) (returns []i64)
+		(@doc "Both coordinates share coefficients. The last two entries hold the x and y constants.")
+		(body
+			(let-mut row ([]i64:alloc (:add names.len 2u32)))
+			(let dest (call column (&mut names) item/name))
+			(:set row dest 1i64)
+			(match item/rule
+				(case At
+					(let p)
+					(:set row names.len p/x.to-i64)
+					(:set row names.len.inc p/y.to-i64))
+				(case From
+					(let offset)
+					(let base (call column (&mut names) offset/base))
+					(call subtract_name (&mut row) base)
+					(:set row names.len offset/delta/x.to-i64)
+					(:set row names.len.inc offset/delta/y.to-i64))
+				(case Between
+					(let pair)
+					(let a (call column (&mut names) pair/left))
+					(let b (call column (&mut names) pair/right))
+					(:set row dest 2i64)
+					(call subtract_name (&mut row) a)
+					(call subtract_name (&mut row) b)))
+			(return (move row))))
+
+	(fn gcd (params (left i64) (right i64)) (returns i64)
+		(body
+			(let-mut a left)
+			(let-mut b right)
+			(while b.nez?
+				(body
+					(let r (:rem a b))
+					(set a b)
+					(set b r)))
+			(return a)))
+
+	(fn solve (params (target &[]u8)) (returns i32)
+		(@doc "Reduce each equation using earlier pivots. A row led by the target determines its coordinates alone.")
+		(body
+			(let items (call read_instructions))
+			(let last (:mul 3u32 items.len))
+			(let-mut names ([]u64:alloc last.inc))
+			(:set names last (call name_id &target 0u32))
+			(let width (:add names.len 2u32))
+			(let-mut basis ([]i64:alloc (:mul-checked width items.len)))
+			(let-mut pivots ([]u32:alloc names.len))
+			(for (let index item) &items
+				(body
+					(let-mut row (call equation (&mut names) item))
+					(for (let i) (range 0u32 names.len)
+						(body
+							(let coefficient row[i])
+							(if coefficient.eqz?
+								(then (continue)))
+							(if (:eq? i last)
+								(then
+									(if
+										(:or?
+											(:rem.nez? row[names.len] coefficient)
+											(:rem.nez? row[names.len.inc] coefficient))
+										(then (return 1i32)))
+									(let x (:div row[names.len] coefficient))
+									(let y (:div row[names.len.inc] coefficient))
+									(let written (call printf &format x.to-i32 y.to-i32))
+									(return (if written.ltz?
+										(then 1i32)
+										(else 0i32)))))
+							(if pivots[i].eqz?
+								(then
+									(:set pivots i index.inc)
+									(let start (:mul index width))
+									(for (let j) (range i width)
+										(body
+											(:set basis (:add start j) row[j])))
+									(break)))
+							(let start (:mul (:sub pivots[i] 1u32) width))
+							(let pivot basis[(:add start i)])
+							(let divisor (call gcd pivot coefficient))
+							(let scale (:div pivot divisor))
+							(let factor (:div coefficient divisor))
+
+							(for (let j) (range i width)
+								(@doc "Cancel this column using integer multiples to avoid rounding midpoints.")
+								(body
+									(let a (:mul-checked scale row[j]))
+									(let b (:mul-checked factor basis[(:add start j)]))
+									(:set row j (:sub-checked a b))))))))
+			(return 1i32))))
