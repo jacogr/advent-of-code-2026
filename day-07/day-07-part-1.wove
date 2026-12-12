@@ -1,0 +1,189 @@
+(module day_07_part_1
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use c-header "<stdio.h>" (only getchar printf))
+
+	(let format "%d,%d\n")
+	(let target "SHOVEL")
+
+	(struct Point
+		(fields
+			(x i32)
+			(y i32)))
+
+	(struct Offset
+		(fields
+			(base u64)
+			(delta Point)))
+
+	(struct Pair
+		(fields
+			(left u64)
+			(right u64)))
+
+	(enum Rule
+		(variants
+			(At Point)
+			(From Offset)
+			(Between Pair)))
+
+	(struct Instruction
+		(fields
+			(name u64)
+			(rule Rule)))
+
+	(struct Location
+		(fields
+			(name u64)
+			(point Point)))
+
+	(enum Result
+		(variants
+			(Unknown)
+			(Known Point)))
+
+	(fn name_id (params (line &[]u8) (start u32)) (returns u64)
+		(@doc "Encode the uppercase names as base-27 numbers with digits 1 through 26.")
+		(body
+			(let-mut id 0u64)
+			(for (let i) (range start line.len)
+				(body
+					(let ch line[i])
+					(if (:eq? ch (u8 ' '))
+						(then (break)))
+					(set id (:add-checked (:mul-checked id 27u64) (:sub ch.to-u64 64u64)))))
+			(return id)))
+
+	(fn number (params (line &[]u8) (start u32)) (returns i32)
+		(body
+			(let-mut n 0i32)
+			(for (let i) (range start line.len)
+				(body
+					(let ch line[i])
+					(if (:or? (:eq? ch (u8 '+')) (:eq? ch (u8 '-')))
+						(then (continue)))
+					(if (:or? (:eq? ch (u8 ',')) (:eq? ch (u8 ' ')))
+						(then (break)))
+					(set n (:add (:mul n 10i32) (:sub ch.to-i32 48i32)))))
+			(return (if (:eq? line[start] (u8 '-'))
+				(then (:sub 0i32 n))
+				(else n)))))
+
+	(fn parse (params (line &[]u8)) (returns Instruction)
+		(@doc "Record the start of each word and the second coordinate, if present.")
+		(body
+			(let-mut words ([]u32:alloc 1u32))
+			(let-mut second 0u32)
+			(for (let i ch) &line
+				(body
+					(if (:eq? ch (u8 ' '))
+						(then (:push words i.inc)))
+					(if (:eq? ch (u8 ','))
+						(then (set second i.inc)))))
+			(let name (call name_id &line 0u32))
+			(if (:eq? line[words[2u32]] (u8 'b'))
+				(then
+					(let pair
+						(Pair:new
+							(left (call name_id &line words[3u32]))
+							(right (call name_id &line words[5u32]))))
+					(return (Instruction:new (name name) (rule (Rule:Between pair))))))
+			(let absolute (:eq? line[words[2u32]] (u8 'a')))
+			(let first (if absolute
+				(then words[3u32])
+				(else words[2u32])))
+			(let point (Point:new (x (call number &line first)) (y (call number &line second))))
+			(if absolute
+				(then (return (Instruction:new (name name) (rule (Rule:At point))))))
+			(let offset (Offset:new (base (call name_id &line words[4u32])) (delta point)))
+			(return (Instruction:new (name name) (rule (Rule:From offset))))))
+
+	(fn lookup (params (known &[]Location) (name u64)) (returns Result)
+		(body
+			(for (let item) &known
+				(body
+					(if (:eq? item/name name)
+						(then (return (Result:Known item/point))))))
+			(return Result:Unknown)))
+
+	(fn resolve (params (known &[]Location) (rule Rule)) (returns Result)
+		(body
+			(match rule
+				(case At (let p) (return (Result:Known p)))
+				(case From
+					(let offset)
+					(match (call lookup &known offset/base)
+						(case Unknown (return Result:Unknown))
+						(case Known
+							(let p)
+							(return
+								(Result:Known
+									(Point:new
+										(x (:add p/x offset/delta/x))
+										(y (:add p/y offset/delta/y))))))))
+				(case Between
+					(let pair)
+					(match (call lookup &known pair/left)
+						(case Unknown (return Result:Unknown))
+						(case Known
+							(let a)
+							(match (call lookup &known pair/right)
+								(case Unknown (return Result:Unknown))
+								(case Known
+									(let b)
+									(return
+										(Result:Known
+											(Point:new
+												(x (:div (:add a/x b/x) 2i32))
+												(y (:div (:add a/y b/y) 2i32)))))))))))))
+
+	(fn find_shovel (params (instructions &[]Instruction)) (returns Result)
+		(body
+			(let shovel (call name_id &target 0u32))
+			(let-mut known ([]Location:alloc 0u32))
+
+			(while true
+				(@doc "Stop when the shovel is found or a full pass adds no new locations.")
+				(body
+					(let before known.len)
+					(for (let item) &instructions
+						(body
+							(match (call lookup &known item/name)
+								(case Known (let _) (continue))
+								(case Unknown
+									(match (call resolve &known item/rule)
+										(case Unknown (continue))
+										(case Known
+											(let p)
+											(if (:eq? item/name shovel)
+												(then (return (Result:Known p))))
+											(:push known (Location:new (name item/name) (point p)))))))))
+					(if (:eq? before known.len)
+						(then (return Result:Unknown)))))))
+
+	(fn main (params (argv &[]&[]u8)) (returns i32)
+		(body
+			(let-mut line ([]u8:alloc 0u32))
+			(let-mut instructions ([]Instruction:alloc 0u32))
+			(while true
+				(body
+					(let ch (call getchar))
+					(if (:eq? ch (i32 '\r'))
+						(then (continue)))
+					(if (:or? ch.ltz? (:eq? ch (i32 '\n')))
+						(then
+							(if line.len.gtz?
+								(then (:push instructions (call parse &line))))
+							(if ch.ltz?
+								(then (break)))
+							(:truncate line 0u32))
+						(else (:push line ch.to-u8)))))
+			(match (call find_shovel &instructions)
+				(case Unknown (return 1i32))
+				(case Known
+					(let p)
+					(let written (call printf &format p/x p/y))
+					(return (if written.ltz?
+						(then 1i32)
+						(else 0i32))))))))
