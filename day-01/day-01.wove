@@ -1,0 +1,53 @@
+(module dusty_shed
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use c-header "<stdio.h>" (only getchar printf))
+
+	(let format "%u\n")
+
+	(fn main (params (argv &[]&[]u8)) (returns i32)
+		(@doc "Count IDs from standard input and multiply the three most frequent.")
+		(body
+			(let-mut counts ([]u32:alloc 1000u32))
+			(let-mut id 0u32)
+			(let-mut has_digits false)
+			(while true
+				(body
+					(let ch (call getchar))
+					(if (:and? (:gte? ch (i32 '0')) (:lte? ch (i32 '9')))
+						(then
+							(set id (:add (:mul id 10u32) (:sub.to-u32 ch (i32 '0'))))
+							(if (:gte? id counts.len)
+								(then (return 1i32)))
+							(set has_digits true)
+							(continue)))
+					(if (:and? ch.gtez? (:ne? ch (i32 '\n')) (:ne? ch (i32 '\r')))
+						(then (return 1i32)))
+					(if has_digits
+						(then
+							(let next counts[id].inc)
+							(:set counts id next)
+							(set id 0u32)
+							(set has_digits false)))
+					(if ch.ltz?
+						(then (break)))))
+			(let-mut product 1u32)
+
+			(for (let rank) (range 0u32 3u32)
+				(@doc "Remove each winner so equal counts can win on successive passes.")
+				(body
+					(let-mut best 0u32)
+					(for (let id count) &counts
+						(body
+							(if (:gt? count counts[best])
+								(then (set best id)))))
+					(if counts[best].eqz?
+						(then (return 1i32)))
+					(set product (:mul product best))
+					(:set counts best 0u32)))
+
+			(let written (call printf &format product))
+			(return (if written.ltz?
+				(then 1i32)
+				(else 0i32))))))
