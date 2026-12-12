@@ -1,0 +1,9 @@
+(module day_09_part_2
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use wove-file "./board.wove" (only solve (type Mode)))
+
+	(fn main (params (argv &[]&[]u8)) (returns i32)
+		(body
+			(return (call solve Mode:Circuit)))))

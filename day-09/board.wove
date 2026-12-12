@@ -1,0 +1,274 @@
+(module board
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use c-header "<stdio.h>" (only getchar printf))
+
+	(let format "%llu\n")
+
+	(enum Tile
+		(variants
+			(Damaged)
+			(Blocked)
+			(Vertical)
+			(Horizontal)
+			(F)
+			(Seven)
+			(L)
+			(J)))
+
+	(enum Edge
+		(variants
+			(Unknown)
+			(Connected)
+			(Closed)))
+
+	(fn edge (params (neighbor Tile) (straight Tile) (a Tile) (b Tile)) (returns Edge)
+		(@doc "Only three shapes on a neighboring tile point back at the damaged tile.")
+		(body
+			(if (:eq? neighbor Tile:Damaged)
+				(then (return Edge:Unknown)))
+			(if (:or? (:eq? neighbor straight) (:eq? neighbor a) (:eq? neighbor b))
+				(then (return Edge:Connected)))
+			(return Edge:Closed)))
+
+	(fn shape_of (params (up Edge) (down Edge) (left Edge) (right Edge)) (returns Tile)
+		(body
+			(if (:and? (:eq? up Edge:Connected) (:eq? down Edge:Connected))
+				(then (return Tile:Vertical)))
+			(if (:and? (:eq? left Edge:Connected) (:eq? right Edge:Connected))
+				(then (return Tile:Horizontal)))
+			(if (:and? (:eq? down Edge:Connected) (:eq? right Edge:Connected))
+				(then (return Tile:F)))
+			(if (:and? (:eq? down Edge:Connected) (:eq? left Edge:Connected))
+				(then (return Tile:Seven)))
+			(if (:and? (:eq? up Edge:Connected) (:eq? right Edge:Connected))
+				(then (return Tile:L)))
+			(if (:and? (:eq? up Edge:Connected) (:eq? left Edge:Connected))
+				(then (return Tile:J)))
+			(return Tile:Damaged)))
+
+	(enum Mode
+		(variants
+			(Partial)
+			(Circuit)))
+
+	(struct Link
+		(fields
+			(a u32)
+			(b u32)))
+
+	(fn merge_edge (params (a Edge) (b Edge)) (returns Edge)
+		(body
+			(if (:eq? a Edge:Unknown)
+				(then (return b)))
+			(return a)))
+
+	(fn count_edge (params (counts (mut []u32)) (link Link)) (returns void)
+		(body
+			(let a counts[link/a].inc)
+			(let b counts[link/b].inc)
+			(:set counts link/a a)
+			(:set counts link/b b)))
+
+	(fn complete (params (links &[]Link) (states (mut []Edge)) (tiles &[]Tile) (mode Mode)) (returns bool)
+		(@doc "Join open paths by pairing their two remaining ends. Closing a path early would strand other traces.")
+		(body
+			(let-mut ends ([]u32:alloc tiles.len))
+			(let-mut degree ([]u32:alloc tiles.len))
+			(let-mut available ([]u32:alloc tiles.len))
+			(while true
+				(body
+					(let-mut paths 0u32)
+					(for (let i tile) &tiles
+						(body
+							(:set ends i i)
+							(:set degree i 0u32)
+							(:set available i 0u32)
+							(if (:ne? tile Tile:Blocked)
+								(then (set paths paths.inc)))))
+					(for (let i link) &links
+						(body
+							(if (:eq? states[i] Edge:Closed)
+								(then (continue)))
+							(call count_edge (&mut available) link)
+							(if (:eq? states[i] Edge:Unknown)
+								(then (continue)))
+							(call count_edge (&mut degree) link)
+							(if (:eq? mode Mode:Partial)
+								(then (continue)))
+							(let a ends[link/a])
+							(let b ends[link/b])
+							(if (:eq? a link/b)
+								(then (if (:gt? paths 1u32)
+									(then (return false))))
+								(else
+									(:set ends a b)
+									(:set ends b a)
+									(set paths (:sub paths 1u32))))))
+					(for (let i tile) &tiles
+						(body
+							(if (:eq? tile Tile:Blocked)
+								(then (continue)))
+							(if (:or? (:gt? degree[i] 2u32) (:lt? available[i] 2u32))
+								(then (return false)))))
+					(let-mut changed false)
+					(let-mut pending 0u32)
+					(for (let i link) &links
+						(body
+							(if (:ne? states[i] Edge:Unknown)
+								(then (continue)))
+							(let a link/a)
+							(let b link/b)
+							(if
+								(:or?
+									(:eq? degree[a] 2u32)
+									(:eq? degree[b] 2u32)
+									(:and?
+										(:eq? mode Mode:Circuit)
+										(:gt? paths 1u32)
+										(:eq? ends[a] b)))
+								(then
+									(:set states i Edge:Closed)
+									(set changed true)
+									(continue)))
+							(if (:or? (:eq? available[a] 2u32) (:eq? available[b] 2u32))
+								(then
+									(:set states i Edge:Connected)
+									(set changed true)
+									(continue)))
+							(set pending pending.inc)))
+					(if changed.not?
+						(then (return (:or? pending.eqz? (:eq? mode Mode:Partial)))))))))
+
+	(fn repair (params (tiles (mut []Tile)) (width u32) (mode Mode)) (returns bool)
+		(@doc "Store each shared edge once, from its upper or left tile.")
+		(body
+			(let-mut links ([]Link:alloc 0u32))
+			(let-mut states ([]Edge:alloc 0u32))
+			(for (let i tile) &tiles
+				(body
+					(if (:lt? (:rem.inc i width) width)
+						(then
+							(let a (call edge tile Tile:Horizontal Tile:F Tile:L))
+							(let b (call edge tiles[i.inc] Tile:Horizontal Tile:Seven Tile:J))
+							(if (:and? (:ne? a Edge:Unknown) (:ne? b Edge:Unknown) (:ne? a b))
+								(then (return false)))
+							(:push links (Link:new (a i) (b i.inc)))
+							(:push states (call merge_edge a b))))
+					(let below (:add i width))
+					(if (:lt? below tiles.len)
+						(then
+							(let a (call edge tile Tile:Vertical Tile:F Tile:Seven))
+							(let b (call edge tiles[below] Tile:Vertical Tile:L Tile:J))
+							(if (:and? (:ne? a Edge:Unknown) (:ne? b Edge:Unknown) (:ne? a b))
+								(then (return false)))
+							(:push links (Link:new (a i) (b below)))
+							(:push states (call merge_edge a b))))))
+			(if (:not? (call complete &links (&mut states) &tiles mode))
+				(then (return false)))
+			(let-mut right ([]Edge:alloc tiles.len))
+			(let-mut down ([]Edge:alloc tiles.len))
+			(for (let i link) &links
+				(body
+					(if (:eq? link/a.inc link/b)
+						(then (:set right link/a states[i]))
+						(else (:set down link/a states[i])))))
+			(for (let i) (range 0u32 tiles.len)
+				(body
+					(if (:ne? tiles[i] Tile:Damaged)
+						(then (continue)))
+					(let u (if (:lt? i width)
+						(then Edge:Closed)
+						(else down[(:sub i width)])))
+					(let l (if (:rem.eqz? i width)
+						(then Edge:Closed)
+						(else right[(:sub i 1u32)])))
+					(let shape (call shape_of u down[i] l right[i]))
+					(:set tiles i shape)))
+			(return true)))
+
+	(fn base_time (params (tile Tile)) (returns u64)
+		(body
+			(return
+				(match tile
+					(case Damaged 0u64)
+					(case Blocked 0u64)
+					(case Vertical 2u64)
+					(case Horizontal 3u64)
+					(case F 5u64)
+					(case Seven 7u64)
+					(case L 11u64)
+					(case J 13u64)))))
+
+	(fn solve (params (mode Mode)) (returns i32)
+		(body
+			(let-mut tiles ([]Tile:alloc 0u32))
+			(let-mut width 0u32)
+			(let-mut columns 0u32)
+			(while true
+				(body
+					(let ch (call getchar))
+					(if (:eq? ch (i32 '\r'))
+						(then (continue)))
+					(if (:or? ch.ltz? (:eq? ch (i32 '\n')))
+						(then
+							(if (:and? ch.ltz? columns.eqz?)
+								(then (break)))
+							(if width.eqz?
+								(then (set width columns)))
+							(if (:or? columns.eqz? (:ne? columns width))
+								(then (return 1i32)))
+							(if ch.ltz?
+								(then (break)))
+							(set columns 0u32)
+							(continue)))
+					(set columns columns.inc)
+					(if (:eq? ch (i32 '.'))
+						(then
+							(:push tiles Tile:Damaged)
+							(continue)))
+					(if (:eq? ch (i32 '#'))
+						(then
+							(:push tiles Tile:Blocked)
+							(continue)))
+					(if (:eq? ch (i32 '|'))
+						(then
+							(:push tiles Tile:Vertical)
+							(continue)))
+					(if (:eq? ch (i32 '-'))
+						(then
+							(:push tiles Tile:Horizontal)
+							(continue)))
+					(if (:eq? ch (i32 'F'))
+						(then
+							(:push tiles Tile:F)
+							(continue)))
+					(if (:eq? ch (i32 '7'))
+						(then
+							(:push tiles Tile:Seven)
+							(continue)))
+					(if (:eq? ch (i32 'L'))
+						(then
+							(:push tiles Tile:L)
+							(continue)))
+					(if (:eq? ch (i32 'J'))
+						(then
+							(:push tiles Tile:J)
+							(continue)))
+					(return 1i32)))
+			(if width.eqz?
+				(then (return 1i32)))
+			(if (:not? (call repair (&mut tiles) width mode))
+				(then (return 1i32)))
+			(let-mut total 0u64)
+			(for (let i tile) &tiles
+				(body
+					(let x (:rem i width))
+					(let y (:div i width))
+					(let factor (:add 1u64 y.to-u64 (:mul 1000u64 x.to-u64)))
+					(set total (:add total (:mul factor (call base_time tile))))))
+			(let written (call printf &format total))
+			(return (if written.ltz?
+				(then 1i32)
+				(else 0i32))))))
