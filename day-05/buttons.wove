@@ -1,0 +1,120 @@
+(module buttons
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(struct Change
+		(fields
+			(before u32)
+			(after u32)))
+
+	(enum Button
+		(variants
+			(Append u32)
+			(Multiply u32)
+			(Divide u32)
+			(Replace Change)
+			(Octal)
+			(Backspace)))
+
+	(enum Parsed
+		(variants
+			(Valid Button)
+			(Invalid)))
+
+	(fn digit (params (ch u8)) (returns bool)
+		(body
+			(return (:and? (:gte? ch (u8 '0')) (:lte? ch (u8 '9'))))))
+
+	(fn parse (params (label &[]u8)) (returns Parsed)
+		(@doc "Decode the label between the brackets. Replacement buttons map one digit to another.")
+		(body
+			(if label.len.eqz?
+				(then (return Parsed:Invalid)))
+			(let first label[0u32])
+			(if
+				(:and?
+					(:eq? label.len 3u32)
+					(:eq? first (u8 'o'))
+					(:eq? label[1u32] (u8 'c'))
+					(:eq? label[2u32] (u8 't')))
+				(then (return (Parsed:Valid Button:Octal))))
+			(if
+				(:and?
+					(:eq? label.len 4u32)
+					(:eq? first (u8 'b'))
+					(:eq? label[1u32] (u8 'k'))
+					(:eq? label[2u32] (u8 's'))
+					(:eq? label[3u32] (u8 'p')))
+				(then (return (Parsed:Valid Button:Backspace))))
+			(if
+				(:and?
+					(:eq? label.len 4u32)
+					(call digit first)
+					(:eq? label[1u32] (u8 '-'))
+					(:eq? label[2u32] (u8 '>'))
+					(call digit label[3u32]))
+				(then
+					(let change
+						(Change:new
+							(before (:sub first.to-u32 48u32))
+							(after (:sub label[3u32].to-u32 48u32))))
+					(return (Parsed:Valid (Button:Replace change)))))
+			(let start
+				(if (:or? (:eq? first (u8 '*')) (:eq? first (u8 '/')))
+					(then 1u32)
+					(else 0u32)))
+			(if (:eq? start label.len)
+				(then (return Parsed:Invalid)))
+			(let-mut n 0u32)
+			(for (let i) (range start label.len)
+				(body
+					(if (:not? (call digit label[i]))
+						(then (return Parsed:Invalid)))
+					(set n (:add-checked (:mul-checked n 10u32) (:sub label[i].to-u32 48u32)))))
+			(if (:eq? first (u8 '*'))
+				(then (return (Parsed:Valid (Button:Multiply n)))))
+			(if (:eq? first (u8 '/'))
+				(then
+					(if n.eqz?
+						(then (return Parsed:Invalid)))
+					(return (Parsed:Valid (Button:Divide n)))))
+			(return (Parsed:Valid (Button:Append n)))))
+
+	(fn append_number (params (value u32) (suffix u32)) (returns u32)
+		(body
+			(let-mut scale 10u32)
+			(while (:lte? scale suffix)
+				(body
+					(set scale (:mul-checked scale 10u32))))
+			(return (:add-checked (:mul-checked value scale) suffix))))
+
+	(fn replace_digit (params (value u32) (change Change)) (returns u32)
+		(@doc "Process the units place even when the display is zero.")
+		(body
+			(let last (:rem value 10u32))
+			(let next (if (:eq? last change/before)
+				(then change/after)
+				(else last)))
+			(if (:lt? value 10u32)
+				(then (return next)))
+			(let prefix (call replace_digit (:div value 10u32) change))
+			(return (:add-checked (:mul-checked prefix 10u32) next))))
+
+	(fn octal (params (value u32)) (returns u32)
+		(@doc "Display base-eight digits as a decimal number.")
+		(body
+			(if (:lt? value 8u32)
+				(then (return value)))
+			(let prefix (call octal (:div value 8u32)))
+			(return (:add-checked (:mul-checked prefix 10u32) (:rem value 8u32)))))
+
+	(fn press (params (value u32) (button Button)) (returns u32)
+		(body
+			(return
+				(match button
+					(case Append (let n) (call append_number value n))
+					(case Multiply (let n) (:mul-checked value n))
+					(case Divide (let n) (:div value n))
+					(case Replace (let change) (call replace_digit value change))
+					(case Octal (call octal value))
+					(case Backspace (:div value 10u32)))))))
