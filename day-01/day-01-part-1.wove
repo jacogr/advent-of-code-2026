@@ -1,0 +1,9 @@
+(module day_01
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use wove-file "./inventory.wove" (only solve (type Frequency)))
+
+	(fn main (params (argv &[]&[]u8)) (returns i32)
+		(body
+			(return (call solve Frequency:Most)))))

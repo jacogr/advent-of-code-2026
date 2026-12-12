@@ -6,8 +6,13 @@
 
 	(let format "%u\n")
 
-	(fn main (params (argv &[]&[]u8)) (returns i32)
-		(@doc "Count IDs from standard input and multiply the three most frequent.")
+	(enum Frequency
+		(variants
+			(Most)
+			(Least)))
+
+	(fn solve (params (frequency Frequency)) (returns i32)
+		(@doc "Count IDs from standard input and multiply the three selected IDs.")
 		(body
 			(let-mut counts ([]u32:alloc 1000u32))
 			(let-mut id 0u32)
@@ -40,7 +45,13 @@
 					(let-mut best 0u32)
 					(for (let id count) &counts
 						(body
-							(if (:gt? count counts[best])
+							(if count.eqz?
+								(then (continue)))
+							(let better
+								(match frequency
+									(case Most (:gt? count counts[best]))
+									(case Least (:lt? count counts[best]))))
+							(if (:or? counts[best].eqz? better)
 								(then (set best id)))))
 					(if counts[best].eqz?
 						(then (return 1i32)))
