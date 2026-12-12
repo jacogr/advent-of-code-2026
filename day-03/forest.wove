@@ -1,0 +1,87 @@
+(module forest
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use c-header "<stdio.h>" (only getchar printf))
+
+	(let format "%u\n")
+
+	(enum Orientation
+		(variants
+			(Aligned)
+			(Any)))
+
+	(fn count_squares (params (trees &[]bool) (width u32) (orientation Orientation)) (returns u32)
+		(@doc "Start at the highest corner, choosing the left one if two are level.")
+		(body
+			(let height (:div trees.len width))
+			(let-mut total 0u32)
+			(for (let top tree) &trees
+				(body
+					(if tree.not?
+						(then (continue)))
+					(let x (:rem top width))
+					(let down (:sub height (:div top width)))
+					(let across (:sub width x))
+					(let rows (match orientation
+						(case Aligned 1u32)
+						(case Any x.inc)))
+
+					(for (let dy) (range 0u32 rows)
+						(@doc "The left corner is dy columns left of the start. The bottom corner is dx + dy rows below it.")
+						(body
+							(if (:gte? dy down)
+								(then (break)))
+							(let remaining (:sub down dy))
+							(let limit (if (:lt? across remaining)
+								(then across)
+								(else remaining)))
+							(let row (:add top (:mul dy width)))
+
+							(for (let dx) (range 1u32 limit)
+								(@doc "Rotate the edge (dx, dy) a quarter turn to get the offset (-dy, dx) to both opposite corners.")
+								(body
+									(let right (:add row dx))
+									(if trees[right].not?
+										(then (continue)))
+									(let offset (:sub (:mul dx width) dy))
+									(let left (:add top offset))
+									(let bottom (:add right offset))
+									(if (:and? trees[left] trees[bottom])
+										(then (set total total.inc)))))))))
+			(return total)))
+
+	(fn solve (params (orientation Orientation)) (returns i32)
+		(@doc "Store the rectangular forest in row order without line endings.")
+		(body
+			(let-mut trees ([]bool:alloc 0u32))
+			(let-mut width 0u32)
+			(let-mut columns 0u32)
+			(while true
+				(body
+					(let ch (call getchar))
+					(if (:eq? ch (i32 '\r'))
+						(then (continue)))
+					(if (:or? ch.ltz? (:eq? ch (i32 '\n')))
+						(then
+							(if (:and? ch.ltz? columns.eqz?)
+								(then (break)))
+							(if width.eqz?
+								(then (set width columns)))
+							(if (:or? columns.eqz? (:ne? columns width))
+								(then (return 1i32)))
+							(if ch.ltz?
+								(then (break)))
+							(set columns 0u32)
+							(continue)))
+					(if (:and? (:ne? ch (i32 '#')) (:ne? ch (i32 '.')))
+						(then (return 1i32)))
+					(:push trees (:eq? ch (i32 '#')))
+					(set columns columns.inc)))
+			(if width.eqz?
+				(then (return 1i32)))
+			(let total (call count_squares &trees width orientation))
+			(let written (call printf &format total))
+			(return (if written.ltz?
+				(then 1i32)
+				(else 0i32))))))
