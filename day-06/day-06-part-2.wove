@@ -1,0 +1,32 @@
+(module day_06_part_2
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use wove-file "./grid.wove" (only solve (type Query) (type Point) (type Placement)))
+
+	(let example "--example")
+
+	(fn main (params (argv &[]&[]u8)) (returns i32)
+		(body
+			(if (:eq? argv.len 1u32)
+				(then
+					(let puzzle
+						(Placement:new
+							(first (Point:new (x 47i32) (y 30i32)))
+							(second (Point:new (x 29i32) (y 59i32)))
+							(third (Point:new (x 56i32) (y 35i32))) (target 2026u32)))
+					(return (call solve (Query:Locate puzzle)))))
+			(if (:ne? argv.len 2u32)
+				(then (return 1i32)))
+			(let option argv[1u32])
+			(if (:ne? option.len example.len)
+				(then (return 1i32)))
+			(for (let i ch) &example
+				(body
+					(if (:ne? ch option[i])
+						(then (return 1i32)))))
+			(let sample
+				(Placement:new
+					(first (Point:new (x 11i32) (y 20i32))) (second (Point:new (x 10i32) (y 22i32)))
+					(third (Point:new (x 12i32) (y 20i32))) (target 7u32)))
+			(return (call solve (Query:Locate sample))))))
