@@ -1,0 +1,157 @@
+(module broadcast_search
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(enum Route
+		(variants
+			(Found u32)
+			(Unavailable)))
+
+	(struct Group
+		(fields
+			(offset u32)
+			(size u32)
+			(goal u32)))
+
+	(struct Visit
+		(fields
+			(key u64)
+			(budget u32)))
+
+	(fn distances (params (group Group) (steps &[]u32) (cost (mut []u32))) (returns void)
+		(@doc "Reverse every broadcast transition. A blocked robot can stay put, so opposite commands are not inverses.")
+		(body
+			(let-mut heads ([]u32:alloc group/size))
+			(let-mut links ([]u32:alloc (:mul group/size 4u32)))
+			(for (let edge) (range 0u32 links.len)
+				(body
+					(let dest steps[(:add (:mul group/offset 4u32) edge)])
+					(:set links edge heads[dest])
+					(:set heads dest edge.inc)))
+			(let-mut queue ([]u32:alloc 0u32))
+			(:push queue group/goal)
+			(:set cost (:add group/offset group/goal) 1u32)
+			(let-mut head 0u32)
+			(while (:lt? head queue.len)
+				(body
+					(let here queue[head])
+					(set head head.inc)
+					(let next cost[(:add group/offset here)].inc)
+					(let-mut cursor heads[here])
+					(while cursor.gtz?
+						(body
+							(let edge (:sub cursor 1u32))
+							(set cursor links[edge])
+							(let prev (:div edge 4u32))
+							(let index (:add group/offset prev))
+							(if cost[index].eqz?
+								(then
+									(:set cost index next)
+									(:push queue prev)))))))))
+
+	(fn search (params (groups &[]Group) (steps &[]u32) (cost &[]u32) (cache (mut []Visit)) (key u64) (budget u32)) (returns bool)
+		(@doc "The longest subgroup distance is a lower bound. Budgets and stored distances include one for the goal.")
+		(body
+			(let-mut remaining key)
+			(let-mut bound 1u32)
+			(for (let group) &groups
+				(body
+					(let pos (:rem.to-u32 remaining group/size.to-u64))
+					(set remaining (:div remaining group/size.to-u64))
+					(let d cost[(:add group/offset pos)])
+					(if (:or? d.eqz? (:gt? d budget))
+						(then (return false)))
+					(if (:gt? d bound)
+						(then (set bound d)))))
+			(if (:eq? bound 1u32)
+				(then (return true)))
+			(let mixed (:mul key 11400714819323198485u64))
+			(let slot (:rem.to-u32 mixed cache.len.to-u64))
+			(let prior cache[slot])
+			(if (:and? (:eq? prior/key key) (:gte? prior/budget budget))
+				(then (return false)))
+			(:set cache slot (Visit:new (key key) (budget budget)))
+			(for (let direction) (range 0u32 4u32)
+				(body
+					(let-mut unpack key)
+					(let-mut stride 1u64)
+					(let-mut next 0u64)
+					(for (let group) &groups
+						(body
+							(let pos (:rem.to-u32 unpack group/size.to-u64))
+							(set unpack (:div unpack group/size.to-u64))
+							(let dest steps[(:add (:mul (:add group/offset pos) 4u32) direction)])
+							(set next (:add next (:mul stride dest.to-u64)))
+							(set stride (:mul stride group/size.to-u64))))
+					(if (call search &groups &steps &cost (&mut cache) next (:sub budget 1u32))
+						(then (return true)))))
+			(return false)))
+
+	(fn broadcast (params (sizes &[]u32) (goals &[]u32) (moves &[]u32)) (returns Route)
+		(@doc "Pack local positions as mixed-radix digits. Every robot starts at its local position zero.")
+		(body
+			(let-mut groups ([]Group:alloc 0u32))
+			(let-mut steps ([]u32:alloc 0u32))
+			(let-mut first 0u32)
+			(let-mut base 0u32)
+			(let-mut states 1u64)
+			(while (:lt? first sizes.len)
+				(body
+					(let-mut size 1u32)
+					(let-mut goal 0u32)
+					(let-mut end first)
+					(while (:lt? end sizes.len)
+						(body
+							(if
+								(:and?
+									(:gt? end first)
+									(:or?
+										(:gte? (:sub end first) 4u32)
+										(:gt? sizes[end] (:div 2097152u32 size))))
+								(then (break)))
+							(set goal (:add goal (:mul size goals[end])))
+							(set size (:mul size sizes[end]))
+							(set end end.inc)))
+					(let offset (:div steps.len 4u32))
+					(:push groups (Group:new (offset offset) (size size) (goal goal)))
+					(set states (:mul-checked states size.to-u64))
+					(for (let pos) (range 0u32 size)
+						(body
+							(for (let direction) (range 0u32 4u32)
+								(body
+									(let-mut unpack pos)
+									(let-mut start base)
+									(let-mut stride 1u32)
+									(let-mut dest 0u32)
+									(for (let i) (range first end)
+										(body
+											(let cell (:add start (:rem unpack sizes[i])))
+											(let next moves[(:add (:mul cell 4u32) direction)])
+											(set dest (:add dest (:mul stride next)))
+											(set unpack (:div unpack sizes[i]))
+											(set stride (:mul stride sizes[i]))
+											(set start (:add start sizes[i]))))
+									(:push steps dest)))))
+					(for (let i) (range first end)
+						(body
+							(set base (:add base sizes[i]))))
+					(set first end)))
+			(let-mut cost ([]u32:alloc (:div steps.len 4u32)))
+			(let-mut bound 1u32)
+			(for (let group) &groups
+				(body
+					(call distances group &steps (&mut cost))
+					(let d cost[group/offset])
+					(if d.eqz?
+						(then (return Route:Unavailable)))
+					(if (:gt? d bound)
+						(then (set bound d)))))
+			(if (:eq? groups.len 1u32)
+				(then (return (Route:Found (:sub bound 1u32)))))
+			(let-mut cache ([]Visit:alloc 262147u32))
+			(while (:lte? bound.to-u64 states)
+				(body
+					(if (call search &groups &steps &cost (&mut cache) 0u64 bound)
+						(then (return (Route:Found (:sub bound 1u32)))))
+					(set bound bound.inc)))
+			(return Route:Unavailable))))

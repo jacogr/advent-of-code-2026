@@ -1,0 +1,156 @@
+(module regions
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use c-header "<stdio.h>" (only getchar printf))
+	(use wove-file "./broadcast.wove" (only broadcast (type Route)))
+
+	(let format "%llu\n")
+
+	(enum Tile
+		(variants
+			(Crystal)
+			(Path)
+			(Robot)
+			(Shelter)))
+
+	(enum Mode
+		(variants
+			(Individual)
+			(Broadcast)))
+
+	(fn minimum (params (tiles &[]Tile) (width u32) (mode Mode)) (returns Route)
+		(@doc "Search each robot's entire maze to verify that no two robots share a path.")
+		(body
+			(let-mut seen ([]bool:alloc tiles.len))
+			(let-mut distance ([]u32:alloc tiles.len))
+			(let-mut queue ([]u32:alloc 0u32))
+			(let-mut sizes ([]u32:alloc 0u32))
+			(let-mut goals ([]u32:alloc 0u32))
+			(let-mut moves ([]u32:alloc 0u32))
+			(let-mut local ([]u32:alloc tiles.len))
+			(let-mut total 0u32)
+			(for (let start tile) &tiles
+				(body
+					(if (:ne? tile Tile:Robot)
+						(then (continue)))
+					(if seen[start]
+						(then (return Route:Unavailable)))
+					(:truncate queue 0u32)
+					(:push queue start)
+					(:set seen start true)
+					(let-mut head 0u32)
+					(let-mut sheltered false)
+					(while (:lt? head queue.len)
+						(body
+							(let i queue[head])
+							(set head head.inc)
+							(if
+								(:and?
+									sheltered
+									(:eq? mode Mode:Broadcast)
+									(:eq? tiles[i] Tile:Shelter))
+								(then (return Route:Unavailable)))
+
+							(if (:and? sheltered.not? (:eq? tiles[i] Tile:Shelter))
+								(@doc "Breadth-first order puts a nearest shelter first.")
+								(then
+									(set total (:add-checked total distance[i]))
+									(:push goals local[i])
+									(set sheltered true)))
+
+							(let steps distance[i].inc)
+							(let x (:rem i width))
+							(let neighbors
+								([]u32{4}:new
+									(if x.eqz?
+										(then i)
+										(else (:sub i 1u32)))
+									(if (:eq? x.inc width)
+										(then i)
+										(else i.inc))
+									(if (:lt? i width)
+										(then i)
+										(else (:sub i width)))
+									(if (:gte? (:add i width) tiles.len)
+										(then i)
+										(else (:add i width)))))
+							(for (let next) &neighbors
+								(body
+									(if (:eq? tiles[next] Tile:Crystal)
+										(then
+											(:push moves local[i])
+											(continue)))
+									(if seen[next]
+										(then
+											(:push moves local[next])
+											(continue)))
+									(:set local next queue.len)
+									(:push moves queue.len)
+									(:set seen next true)
+									(:set distance next steps)
+									(:push queue next)))))
+					(:push sizes queue.len)
+					(if sheltered.not?
+						(then (return Route:Unavailable)))))
+			(if (:eq? mode Mode:Broadcast)
+				(then (return (call broadcast &sizes &goals &moves))))
+			(return (Route:Found total))))
+
+	(fn solve (params (mode Mode)) (returns i32)
+		(@doc "A blank line or end of input completes the current region.")
+		(body
+			(let-mut tiles ([]Tile:alloc 0u32))
+			(let-mut width 0u32)
+			(let-mut columns 0u32)
+			(let-mut product 1u64)
+			(while true
+				(body
+					(let ch (call getchar))
+					(if (:eq? ch (i32 '\r'))
+						(then (continue)))
+					(if (:or? ch.ltz? (:eq? ch (i32 '\n')))
+						(then
+							(if columns.gtz?
+								(then
+									(if width.eqz?
+										(then (set width columns)))
+									(if (:ne? columns width)
+										(then (return 1i32)))
+									(set columns 0u32)
+									(if ch.gtez?
+										(then (continue)))))
+							(if tiles.len.gtz?
+								(then
+									(match (call minimum &tiles width mode)
+										(case Unavailable (return 1i32))
+										(case Found
+											(let cost)
+											(set product (:mul-checked product cost.to-u64))))
+									(:truncate tiles 0u32)
+									(set width 0u32)))
+							(if ch.ltz?
+								(then (break)))
+							(continue)))
+					(set columns columns.inc)
+					(if (:eq? ch (i32 '#'))
+						(then
+							(:push tiles Tile:Crystal)
+							(continue)))
+					(if (:eq? ch (i32 '.'))
+						(then
+							(:push tiles Tile:Path)
+							(continue)))
+					(if (:eq? ch (i32 '@'))
+						(then
+							(:push tiles Tile:Robot)
+							(continue)))
+					(if (:eq? ch (i32 'S'))
+						(then
+							(:push tiles Tile:Shelter)
+							(continue)))
+					(return 1i32)))
+			(let written (call printf &format product))
+			(return (if written.ltz?
+				(then 1i32)
+				(else 0i32))))))
