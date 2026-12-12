@@ -1,0 +1,37 @@
+(module day_02_part_2
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use c-header "<stdio.h>" (only getchar printf))
+
+	(let greedy_order "rvbgyo")
+	(let format "%u\n")
+
+	(fn main (params (argv &[]&[]u8)) (returns i32)
+		(@doc "Greedy moves use each color in one group, walking backward around the cycle from red.")
+		(body
+			(let-mut full_laps 0u32)
+			(let-mut last_offset 0u32)
+			(while true
+				(body
+					(let target (call getchar))
+					(if target.ltz?
+						(then (break)))
+					(if (:or? (:eq? target (i32 '\n')) (:eq? target (i32 '\r')))
+						(then (continue)))
+					(let-mut offset 0u32)
+					(while (:ne? greedy_order[offset].to-i32 target)
+						(body
+							(set offset offset.inc)
+							(if (:eq? offset greedy_order.len)
+								(then (return 1i32)))))
+					(set full_laps (:add-checked full_laps greedy_order.len))
+
+					(if (:gt? offset last_offset)
+						(@doc "Each change of color shortens a lap by the gap between offsets. The gaps sum to the final offset.")
+						(then (set last_offset offset)))))
+			(let distance (:sub full_laps last_offset))
+			(let written (call printf &format distance))
+			(return (if written.ltz?
+				(then 1i32)
+				(else 0i32))))))
