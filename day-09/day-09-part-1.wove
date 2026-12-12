@@ -1,0 +1,175 @@
+(module day_09_part_1
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use c-header "<stdio.h>" (only getchar printf))
+
+	(let format "%llu\n")
+
+	(enum Tile
+		(variants
+			(Damaged)
+			(Blocked)
+			(Vertical)
+			(Horizontal)
+			(F)
+			(Seven)
+			(L)
+			(J)))
+
+	(enum Edge
+		(variants
+			(Unknown)
+			(Connected)
+			(Closed)))
+
+	(fn edge (params (neighbor Tile) (straight Tile) (a Tile) (b Tile)) (returns Edge)
+		(@doc "Only three shapes on a neighboring tile point back at the damaged tile.")
+		(body
+			(if (:eq? neighbor Tile:Damaged)
+				(then (return Edge:Unknown)))
+			(if (:or? (:eq? neighbor straight) (:eq? neighbor a) (:eq? neighbor b))
+				(then (return Edge:Connected)))
+			(return Edge:Closed)))
+
+	(fn forced (params (a Edge) (b Edge) (c Edge) (d Edge)) (returns bool)
+		(@doc "Each trace uses exactly two edges, so either pair of constraints suffices.")
+		(body
+			(return
+				(:or?
+					(:and? (:eq? a Edge:Connected) (:eq? b Edge:Connected))
+					(:and? (:eq? c Edge:Closed) (:eq? d Edge:Closed))))))
+
+	(fn infer (params (tiles &[]Tile) (width u32) (i u32)) (returns Tile)
+		(body
+			(let x (:rem i width))
+			(let up
+				(if (:lt? i width)
+					(then Edge:Closed)
+					(else (call edge tiles[(:sub i width)] Tile:Vertical Tile:F Tile:Seven))))
+			(let down
+				(if (:gte? (:add i width) tiles.len)
+					(then Edge:Closed)
+					(else (call edge tiles[(:add i width)] Tile:Vertical Tile:L Tile:J))))
+			(let left
+				(if x.eqz?
+					(then Edge:Closed)
+					(else (call edge tiles[(:sub i 1u32)] Tile:Horizontal Tile:F Tile:L))))
+			(let right
+				(if (:eq? x.inc width)
+					(then Edge:Closed)
+					(else (call edge tiles[i.inc] Tile:Horizontal Tile:Seven Tile:J))))
+			(if (call forced up down left right)
+				(then (return Tile:Vertical)))
+			(if (call forced left right up down)
+				(then (return Tile:Horizontal)))
+			(if (call forced down right up left)
+				(then (return Tile:F)))
+			(if (call forced down left up right)
+				(then (return Tile:Seven)))
+			(if (call forced up right down left)
+				(then (return Tile:L)))
+			(if (call forced up left down right)
+				(then (return Tile:J)))
+			(return Tile:Damaged)))
+
+	(fn repair (params (tiles (mut []Tile)) (width u32)) (returns void)
+		(@doc "Each change resolves one damaged tile permanently.")
+		(body
+			(let-mut changed true)
+			(while changed
+				(body
+					(set changed false)
+					(for (let i) (range 0u32 tiles.len)
+						(body
+							(if (:ne? tiles[i] Tile:Damaged)
+								(then (continue)))
+							(let shape (call infer &tiles width i))
+							(if (:ne? shape Tile:Damaged)
+								(then
+									(:set tiles i shape)
+									(set changed true)))))))))
+
+	(fn base_time (params (tile Tile)) (returns u64)
+		(body
+			(return
+				(match tile
+					(case Damaged 0u64)
+					(case Blocked 0u64)
+					(case Vertical 2u64)
+					(case Horizontal 3u64)
+					(case F 5u64)
+					(case Seven 7u64)
+					(case L 11u64)
+					(case J 13u64)))))
+
+	(fn main (params (argv &[]&[]u8)) (returns i32)
+		(body
+			(let-mut tiles ([]Tile:alloc 0u32))
+			(let-mut width 0u32)
+			(let-mut columns 0u32)
+			(while true
+				(body
+					(let ch (call getchar))
+					(if (:eq? ch (i32 '\r'))
+						(then (continue)))
+					(if (:or? ch.ltz? (:eq? ch (i32 '\n')))
+						(then
+							(if (:and? ch.ltz? columns.eqz?)
+								(then (break)))
+							(if width.eqz?
+								(then (set width columns)))
+							(if (:or? columns.eqz? (:ne? columns width))
+								(then (return 1i32)))
+							(if ch.ltz?
+								(then (break)))
+							(set columns 0u32)
+							(continue)))
+					(set columns columns.inc)
+					(if (:eq? ch (i32 '.'))
+						(then
+							(:push tiles Tile:Damaged)
+							(continue)))
+					(if (:eq? ch (i32 '#'))
+						(then
+							(:push tiles Tile:Blocked)
+							(continue)))
+					(if (:eq? ch (i32 '|'))
+						(then
+							(:push tiles Tile:Vertical)
+							(continue)))
+					(if (:eq? ch (i32 '-'))
+						(then
+							(:push tiles Tile:Horizontal)
+							(continue)))
+					(if (:eq? ch (i32 'F'))
+						(then
+							(:push tiles Tile:F)
+							(continue)))
+					(if (:eq? ch (i32 '7'))
+						(then
+							(:push tiles Tile:Seven)
+							(continue)))
+					(if (:eq? ch (i32 'L'))
+						(then
+							(:push tiles Tile:L)
+							(continue)))
+					(if (:eq? ch (i32 'J'))
+						(then
+							(:push tiles Tile:J)
+							(continue)))
+					(return 1i32)))
+			(if width.eqz?
+				(then (return 1i32)))
+			(call repair (&mut tiles) width)
+			(let-mut total 0u64)
+			(for (let i tile) &tiles
+				(body
+					(let x (:rem i width))
+					(let y (:div i width))
+					(let factor (:add 1u64 y.to-u64 (:mul 1000u64 x.to-u64)))
+					(set total (:add total (:mul factor (call base_time tile))))))
+			(let written (call printf &format total))
+			(return (if written.ltz?
+				(then 1i32)
+				(else 0i32))))))
