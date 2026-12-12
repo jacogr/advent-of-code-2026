@@ -2,68 +2,8 @@
 	(@copyright "Copyright (c) 2026 contributors")
 	(@license "SPDX-License-Identifier: MIT")
 
-	(use c-header "<stdio.h>" (only getchar printf))
-	(use wove-file "./buttons.wove" (only (type Button) parse press))
-
-	(let format "%u\n")
-
-	(fn contains (params (values &[]u32) (target u32)) (returns bool)
-		(body
-			(for (let value) &values
-				(body
-					(if (:eq? value target)
-						(then (return true)))))
-			(return false)))
-
-	(fn sum_reachable (params (buttons &[]Button)) (returns u32)
-		(@doc "Visit displays in order of fewest presses. A later visit cannot unlock any new moves.")
-		(body
-			(let-mut values ([]u32:alloc 1u32))
-			(let-mut start 0u32)
-			(let-mut sum 0u32)
-			(for (let depth) (range 0u32 3u32)
-				(body
-					(let end values.len)
-					(for (let i) (range start end)
-						(body
-							(let value values[i])
-							(for (let button) &buttons
-								(body
-									(let next (call press value button))
-									(if (:not? (call contains &values next))
-										(then
-											(:push values next)
-											(set sum (:add-checked sum next))))))))
-					(set start end)))
-			(return sum)))
+	(use wove-file "./microwave.wove" (only solve (type Limit)))
 
 	(fn main (params (argv &[]&[]u8)) (returns i32)
 		(body
-			(let-mut buttons ([]Button:alloc 0u32))
-			(let-mut label ([]u8:alloc 0u32))
-			(while true
-				(body
-					(let ch (call getchar))
-					(if ch.ltz?
-						(then (break)))
-					(if (:lte? ch 32i32)
-						(then (continue)))
-					(if (:ne? ch (i32 '['))
-						(then (return 1i32)))
-					(:truncate label 0u32)
-					(while true
-						(body
-							(let c (call getchar))
-							(if c.ltz?
-								(then (return 1i32)))
-							(if (:eq? c (i32 ']'))
-								(then (break)))
-							(:push label c.to-u8)))
-					(match (call parse &label)
-						(case Invalid (return 1i32))
-						(case Valid (let button) (:push buttons button)))))
-			(let total (call sum_reachable &buttons))
-			(let written (call printf &format total))
-			(return (if written.ltz?
-				(then 1i32)
-				(else 0i32))))))
+			(return (call solve Limit:ThreePresses)))))
