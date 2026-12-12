@@ -1,0 +1,131 @@
+(module day_11_part_1
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use c-header "<stdio.h>" (only getchar printf))
+
+	(let format "%lld\n")
+	(let assignment "acc = ")
+	(let addition "acc + ")
+	(let subtraction " - acc")
+	(let below " if acc < ")
+	(let above " if acc > ")
+
+	(enum Operation
+		(variants
+			(Add i64)
+			(SubtractFrom i64)))
+
+	(enum Condition
+		(variants
+			(Always)
+			(Less i64)
+			(Greater i64)))
+
+	(struct Cursor
+		(fields
+			(pos u32)))
+
+	(fn consume (params (line &[]u8) (cursor (mut Cursor)) (text &[]u8)) (returns bool)
+		(@doc "Advance only on a complete match so the caller can try another form.")
+		(body
+			(if (:gt? text.len (:sub line.len cursor/pos))
+				(then (return false)))
+			(for (let i ch) &text
+				(body
+					(if (:ne? ch line[(:add cursor/pos i)])
+						(then (return false)))))
+			(set cursor/pos (:add cursor/pos text.len))
+			(return true)))
+
+	(fn number (params (line &[]u8) (cursor (mut Cursor))) (returns i64)
+		(@doc "Leave the cursor unchanged when no digits follow the optional minus sign.")
+		(body
+			(let-mut i cursor/pos)
+			(let negative (:and? (:lt? i line.len) (:eq? line[i] (u8 '-'))))
+			(if negative
+				(then (set i i.inc)))
+			(let first i)
+			(let-mut value 0i64)
+			(while (:lt? i line.len)
+				(body
+					(let ch line[i])
+					(if (:or? (:lt? ch (u8 '0')) (:gt? ch (u8 '9')))
+						(then (break)))
+					(set value (:add-checked (:mul-checked value 10i64) (:sub ch.to-i64 48i64)))
+					(set i i.inc)))
+			(if (:gt? i first)
+				(then (set cursor/pos i)))
+			(return (if negative
+				(then (:sub 0i64 value))
+				(else value)))))
+
+	(fn execute (params (acc i64) (op Operation) (condition Condition)) (returns i64)
+		(@doc "Evaluate the condition against the accumulator before changing it.")
+		(body
+			(let enabled
+				(match condition
+					(case Always true)
+					(case Less (let limit) (:lt? acc limit))
+					(case Greater (let limit) (:gt? acc limit))))
+			(if enabled.not?
+				(then (return acc)))
+			(return
+				(match op
+					(case Add (let n) (:add-checked acc n))
+					(case SubtractFrom (let n) (:sub-checked n acc))))))
+
+	(fn main (params (argv &[]&[]u8)) (returns i32)
+		(body
+			(let-mut acc 2026i64)
+			(let-mut line ([]u8:alloc 0u32))
+			(while true
+				(body
+					(let ch (call getchar))
+					(if (:eq? ch (i32 '\r'))
+						(then (continue)))
+					(if (:and? ch.gtez? (:ne? ch (i32 '\n')))
+						(then
+							(:push line ch.to-u8)
+							(continue)))
+					(if line.len.eqz?
+						(then
+							(if ch.ltz?
+								(then (break)))
+							(continue)))
+					(let-mut cursor (struct:alloc Cursor))
+					(if (:not? (call consume &line (&mut cursor) &assignment))
+						(then (return 1i32)))
+					(let add (call consume &line (&mut cursor) &addition))
+					(let start cursor/pos)
+					(let n (call number &line (&mut cursor)))
+					(if (:eq? start cursor/pos)
+						(then (return 1i32)))
+					(if (:and? add.not? (:not? (call consume &line (&mut cursor) &subtraction)))
+						(then (return 1i32)))
+					(let op (if add
+						(then (Operation:Add n))
+						(else (Operation:SubtractFrom n))))
+					(let-mut condition Condition:Always)
+					(if (:lt? cursor/pos line.len)
+						(then
+							(let less (call consume &line (&mut cursor) &below))
+							(if (:and? less.not? (:not? (call consume &line (&mut cursor) &above)))
+								(then (return 1i32)))
+							(let begin cursor/pos)
+							(let limit (call number &line (&mut cursor)))
+							(if (:or? (:eq? begin cursor/pos) (:ne? cursor/pos line.len))
+								(then (return 1i32)))
+							(set
+								condition
+								(if less
+									(then (Condition:Less limit))
+									(else (Condition:Greater limit))))))
+					(set acc (call execute acc op condition))
+					(:truncate line 0u32)
+					(if ch.ltz?
+						(then (break)))))
+			(let written (call printf &format acc))
+			(return (if written.ltz?
+				(then 1i32)
+				(else 0i32))))))
