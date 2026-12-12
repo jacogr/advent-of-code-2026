@@ -1,0 +1,35 @@
+(module day_02_part_1
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use c-header "<stdio.h>" (only getchar printf))
+
+	(let route "roygbv")
+	(let format "%u\n")
+
+	(fn main (params (argv &[]&[]u8)) (returns i32)
+		(@doc "Distance from the starting red waypoint also gives the position along the repeating route.")
+		(body
+			(let-mut distance 0u32)
+			(while true
+				(body
+					(let target (call getchar))
+					(if target.ltz?
+						(then (break)))
+					(if (:or? (:eq? target (i32 '\n')) (:eq? target (i32 '\r')))
+						(then (continue)))
+					(let limit (:add-checked distance route.len))
+
+					(while true
+						(@doc "Move before checking the color. A repeated color takes a full lap.")
+						(body
+							(set distance distance.inc)
+							(let position (:rem distance route.len))
+							(if (:eq? route[position].to-i32 target)
+								(then (break)))
+							(if (:eq? distance limit)
+								(then (return 1i32)))))))
+			(let written (call printf &format distance))
+			(return (if written.ltz?
+				(then 1i32)
+				(else 0i32))))))
