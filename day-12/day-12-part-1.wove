@@ -1,0 +1,207 @@
+(module day_12_part_1
+	(@copyright "Copyright (c) 2026 contributors")
+	(@license "SPDX-License-Identifier: MIT")
+
+	(use c-header "<stdio.h>" (only getchar printf))
+
+	(let format "%llu\n")
+	(let expansions 8u32)
+
+	(fn base (params (cells &[]u8) (w u32) (id u32) (cost (mut []u64))) (returns bool)
+		(@doc "Breadth-first search measures each doorway pair. Include one step to enter the next room.")
+		(body
+			(let half (:div w 2u32))
+			(let doors
+				([]u32{4}:new
+					half (:mul half w) (:sub (:mul half.inc w) 1u32) (:sub cells.len half.inc)))
+
+			(for (let side) (range 0u32 4u32)
+				(@doc "Every side must have exactly one opening at its center.")
+				(body
+					(for (let k) (range 0u32 w)
+						(body
+							(let cell (:div (call door side k w) 4u32))
+							(if
+								(:ne?
+									cells[cell]
+									(if (:eq? k half)
+										(then (u8 '.'))
+										(else (u8 '#'))))
+								(then (return false)))))))
+
+			(for (let side start) &doors
+				(body
+					(let-mut q ([]u32:alloc 0u32))
+					(:push q start)
+					(let-mut d ([]u64:alloc cells.len))
+					(:set d start 1u64)
+					(let-mut head 0u32)
+					(while (:lt? head q.len)
+						(body
+							(let i q[head])
+							(set head head.inc)
+							(let ns ([]u32{4}:new (:sub i 1u32) i.inc (:sub i w) (:add i w)))
+							(let v d[i].inc)
+							(for (let j) &ns
+								(body
+									(if
+										(:and?
+											(:lt? j cells.len)
+											d[j].eqz?
+											(:eq? cells[j] (u8 '.')))
+										(then
+											(:push q j)
+											(:set d j v)))))))
+					(for (let other j) &doors
+						(body
+							(:set cost (:add (:mul id 16u32) (:mul side 4u32) other) d[j])))))
+			(return true)))
+
+	(fn door (params (side u32) (k u32) (w u32)) (returns u32)
+		(@doc "Side indices run top, left, right, bottom. Opposite indices sum to three.")
+		(body
+			(let row (:mul k w))
+			(let cell
+				(match side
+					(case 0u32 k)
+					(case 1u32 row)
+					(case 2u32 (:sub (:add row w) 1u32))
+					(case _ (:add (:mul (:sub w 1u32) w) k))))
+			(return (:add (:mul cell 4u32) side))))
+
+	(fn crossing (params (cell u32) (side u32) (w u32)) (returns u32)
+		(@doc "Enter the adjacent room on the side opposite the exit.")
+		(body
+			(let next
+				(match side
+					(case 0u32 (:sub cell w))
+					(case 1u32 (:sub cell 1u32))
+					(case 2u32 cell.inc)
+					(case _ (:add cell w))))
+			(return (:add (:mul next 4u32) (:sub 3u32 side)))))
+
+	(fn expand (params (grid &[]u8) (w u32) (id u32) (cost &[]u64) (output (mut []u64))) (returns bool)
+		(@doc "Try every outside door. Only retain a four-door summary if all other openings are dead ends.")
+		(body
+			(let area (:mul w w))
+			(let half (:div w 2u32))
+			(let-mut d ([]u64:alloc (:mul area 4u32)))
+			(let-mut q ([]u32:alloc 0u32))
+			(let-mut outside ([]bool:alloc d.len))
+			(for (let side) (range 0u32 4u32)
+				(body
+					(for (let k) (range 0u32 w)
+						(body
+							(:set outside (call door side k w) true)))))
+			(for (let entry) (range 0u32 (:mul w 4u32))
+				(body
+					(let side (:div entry w))
+					(let k (:rem entry w))
+					(for (let old) &q
+						(body
+							(:set d old 0u64)))
+					(:truncate q 0u32)
+					(:push q (call door side k w))
+					(let-mut head 0u32)
+
+					(while (:lt? head q.len)
+						(@doc "Revisit a doorway whenever a cheaper route reaches it. Positive weights guarantee convergence.")
+						(body
+							(let node q[head])
+							(set head head.inc)
+							(let cell (:div node 4u32))
+							(let from (:rem node 4u32))
+							(let room grid[(:add (:mul id area) cell)].to-u32)
+							(let row (:add (:mul room 16u32) (:mul from 4u32)))
+							(for (let exit) (range 0u32 4u32)
+								(body
+									(let weight cost[(:add row exit)])
+									(if (:or? (:eq? from exit) weight.eqz?)
+										(then (continue)))
+									(let port (:add (:mul cell 4u32) exit))
+									(let dist (:add-checked d[node] weight))
+									(if outside[port]
+										(then
+											(if
+												(:or?
+													(:ne? k half)
+													(:ne? port (call door exit half w)))
+												(then (return false)))
+											(let index (:add (:mul id 16u32) (:mul side 4u32) exit))
+											(if (:or? output[index].eqz? (:lt? dist output[index]))
+												(then (:set output index dist)))
+											(continue)))
+									(let dest (call crossing cell exit w))
+									(if (:or? d[dest].eqz? (:lt? dist d[dest]))
+										(then
+											(:set d dest dist)
+											(:push q dest)))))))))
+			(return true)))
+
+	(fn main (params (argv &[]&[]u8)) (returns i32)
+		(body
+			(let-mut grid ([]u8:alloc 0u32))
+			(let-mut ids ([]u32:alloc 0u32))
+			(let-mut cost ([]u64:alloc 4096u32))
+			(let-mut cells ([]u8:alloc 0u32))
+			(let-mut line ([]u8:alloc 0u32))
+			(let-mut w 0u32)
+			(let-mut id 0u32)
+			(while true
+				(body
+					(let ch (call getchar))
+					(if (:eq? ch (i32 '\r'))
+						(then (continue)))
+					(if (:and? ch.gtez? (:ne? ch (i32 '\n')))
+						(then
+							(:push line ch.to-u8)
+							(continue)))
+					(if line.len.eqz?
+						(then
+							(if ch.ltz?
+								(then (break)))
+							(continue)))
+					(if (:and? (:eq? line.len 9u32) (:eq? line[4u32] (u8 ' ')))
+						(then
+							(set id line[6u32].to-u32)
+							(:push ids id))
+						(else
+							(if w.eqz?
+								(then
+									(set w line.len)
+									(set grid ([]u8:alloc (:mul 256u32 w w)))))
+							(if (:ne? w line.len)
+								(then (return 1i32)))
+							(for (let c) &line
+								(body
+									(:push cells c)))
+							(if (:eq? cells.len (:mul w w))
+								(then
+									(if (:eq? cells[0u32] (u8 '#'))
+										(then
+											(if (:not? (call base &cells w id (&mut cost)))
+												(then (return 1i32))))
+										(else
+											(for (let i c) &cells
+												(body
+													(:set grid (:add (:mul id w w) i) c)))))
+									(:truncate cells 0u32)))))
+					(:truncate line 0u32)))
+			(for (let level) (range 0u32 expansions.inc)
+				(body
+					(let-mut output ([]u64:alloc 4096u32))
+					(for (let room) &ids
+						(body
+							(if (:not? (call expand &grid w room &cost (&mut output)))
+								(then (return 1i32)))))
+					(set cost (move output))))
+			(let room (:to-u32 (u8 'T')))
+			(let left 1u32)
+			(let right 2u32)
+			(let distance cost[(:add  (:mul room 16u32) (:mul left 4u32) right)])
+			(if distance.eqz?
+				(then (return 1i32)))
+			(let written (call printf &format (:sub distance 1u64)))
+			(return (if written.ltz?
+				(then 1i32)
+				(else 0i32))))))
